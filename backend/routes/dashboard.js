@@ -10,7 +10,6 @@ const router = express.Router();
 // Admin Dashboard Summary
 router.get("/", auth(["admin"]), async (req, res) => {
   try {
-
     /* ── ORDERS ── */
     const orders = await Order.find();
 
@@ -197,53 +196,53 @@ router.get("/", auth(["admin"]), async (req, res) => {
       .sort((a, b) => b.totalQty - a.totalQty)
       .slice(0, 5);
 
-/* ── july PRODUCT SALES ── */
-const julyProductMap = {};
+    /* ── AUGUST PRODUCT SALES ── */
+    const augustProductMap = {};
 
-const julyBills = bills.filter((bill) => {
-  const d = new Date(bill.createdAt);
+    const augustBills = bills.filter((bill) => {
+      const d = new Date(bill.createdAt);
 
-  return (
-    d.getMonth() === 6 && // juy = 6
-    d.getFullYear() === currentYear
-  );
-});
+      return (
+        d.getMonth() === 7 && // August = 7
+        d.getFullYear() === currentYear
+      );
+    });
 
-julyBills.forEach((bill) => {
-  bill.items.forEach((item) => {
-    const id = item.productId?._id?.toString();
+    augustBills.forEach((bill) => {
+      bill.items.forEach((item) => {
+        const id = item.productId?._id?.toString();
 
-    if (!id) return;
+        if (!id) return;
 
-    const title = item.productId?.title || "Unknown";
+        const title = item.productId?.title || "Unknown";
 
-    const image = item.productId?.image || "";
+        const image = item.productId?.image || "";
 
-    const weight = item.productId?.weight || "";
+        const weight = item.productId?.weight || "";
 
-    const price = item.price || 0;
+        const price = item.price || 0;
 
-    if (!julyProductMap[id]) {
-      julyProductMap[id] = {
-        id,
-        title,
-        image,
-        weight,
-        price,
-        totalUnits: 0,
-        totalSales: 0,
-      };
-    }
+        if (!augustProductMap[id]) {
+          augustProductMap[id] = {
+            id,
+            title,
+            image,
+            weight,
+            price,
+            totalUnits: 0,
+            totalSales: 0,
+          };
+        }
 
-    julyProductMap[id].totalUnits += item.quantity;
+        augustProductMap[id].totalUnits += item.quantity;
 
-    julyProductMap[id].totalSales +=
-      (item.price || 0) * item.quantity;
-  });
-});
+        augustProductMap[id].totalSales +=
+          (item.price || 0) * item.quantity;
+      });
+    });
 
-const julyProductSales = Object.values(julyProductMap)
-  .sort((a, b) => b.totalSales - a.totalSales);
+    const augustProductSales = Object.values(augustProductMap)
+      .sort((a, b) => b.totalSales - a.totalSales);
 
     /* ── TOP CUSTOMERS ── */
     const customerMap = {};
@@ -302,13 +301,12 @@ const julyProductSales = Object.values(julyProductMap)
       // Top products
       topProducts,
 
-      // july Product Sales
-      julyProductSales,
+      // August Product Sales
+      augustProductSales,
 
       // Recent bills
       recentBills,
     });
-
   } catch (err) {
     console.error("DASHBOARD ERROR:", err);
 
