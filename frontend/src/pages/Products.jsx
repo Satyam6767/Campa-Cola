@@ -1,3 +1,4 @@
+
 import {
   Box,
   Typography,
@@ -39,7 +40,7 @@ const Products = ({ limit, showViewMore }) => {
   return (
     <Box className="products-section">
       <Container maxWidth="xl">
-
+        {/* SECTION HEADER */}
         <Box className="section-header">
           <Typography className="section-tag">
             CAMPA COLA
@@ -50,8 +51,9 @@ const Products = ({ limit, showViewMore }) => {
           </Typography>
         </Box>
 
+        {/* PRODUCTS */}
         {loading ? (
-          <Typography align="center">
+          <Typography align="center" className="loading-text">
             Loading products...
           </Typography>
         ) : (
@@ -106,11 +108,13 @@ const Products = ({ limit, showViewMore }) => {
                 ))}
             </Box>
 
+            {/* VIEW MORE */}
             {showViewMore && (
-              <Box textAlign="center" mt={4}>
+              <Box className="view-more-container">
                 <Button
                   variant="contained"
                   size="large"
+                  className="view-more-btn"
                   onClick={() => navigate("/products")}
                 >
                   View More
@@ -119,7 +123,6 @@ const Products = ({ limit, showViewMore }) => {
             )}
           </>
         )}
-
       </Container>
     </Box>
   );

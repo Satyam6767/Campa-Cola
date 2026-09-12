@@ -1,3 +1,4 @@
+
 :root {
   --campa-blue: #0b2a4a;
   --campa-red: #c4161c;
@@ -6,21 +7,42 @@
 /* =========================
    FOOTER WRAPPER
 ========================= */
+
 .footer {
+  width: 100%;
   background: linear-gradient(180deg, #0b2a4a, #071c30);
   color: #fff;
   padding: 60px 0 20px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* =========================
+   BRAND
+========================= */
+
+.footer-brand {
+  width: 100%;
+}
+
+.footer-logo {
+  width: 150px;
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin-bottom: 15px;
 }
 
 /* =========================
    TITLES
 ========================= */
+
 .footer-title {
   font-family: "Montserrat", sans-serif !important;
   font-size: 1.8rem !important;
   font-weight: 800 !important;
   color: #fff !important;
-  margin-bottom: 14px;
+  margin-bottom: 14px !important;
 }
 
 .footer-heading {
@@ -28,32 +50,48 @@
   font-size: 1.15rem !important;
   font-weight: 700 !important;
   color: #fff !important;
-  margin-bottom: 14px;
+  margin-bottom: 16px !important;
 }
 
 /* =========================
    TEXT
 ========================= */
+
 .footer-desc {
   font-family: "Inter", sans-serif !important;
   font-size: 0.95rem !important;
   color: #d9d9d9 !important;
-  line-height: 1.7;
+  line-height: 1.7 !important;
+  max-width: 280px;
 }
 
 .footer-text {
   font-family: "Inter", sans-serif !important;
   font-size: 0.95rem !important;
   color: #dcdcdc !important;
-  margin-bottom: 10px;
+  margin-bottom: 12px !important;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
+  line-height: 1.6 !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.footer-icon {
+  flex-shrink: 0;
+  line-height: 1.6;
+}
+
+.footer-email {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 /* =========================
    LINKS
 ========================= */
+
 .footer-links {
   list-style: none;
   padding: 0;
@@ -61,33 +99,37 @@
 }
 
 .footer-links li {
-  margin-bottom: 10px;
+  margin-bottom: 11px;
 }
 
 .footer-links a {
-  font-family: "Inter", sans-serif;
-  font-size: 0.95rem;
-  color: #dcdcdc;
+  font-family: "Inter", sans-serif !important;
+  font-size: 0.95rem !important;
+  color: #dcdcdc !important;
   text-decoration: none;
   transition: color 0.2s ease, padding-left 0.2s ease;
 }
 
 .footer-links a:hover {
-  color: var(--campa-red);
+  color: var(--campa-red) !important;
   padding-left: 6px;
 }
 
 /* =========================
    MAP
 ========================= */
+
 .footer-map {
+  width: 100%;
   margin-top: 6px;
   border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 10px 25px rgba(0,0,0,0.25);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+  background: #fff;
 }
 
 .footer-map iframe {
+  display: block;
   width: 100%;
   height: 180px;
   border: none;
@@ -96,10 +138,12 @@
 /* =========================
    FOOTER BOTTOM
 ========================= */
+
 .footer-bottom {
-  margin-top: 35px;
-  padding-top: 15px;
-  border-top: 1px solid rgba(255,255,255,0.15);
+  width: 100%;
+  margin-top: 40px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
   text-align: center;
 }
 
@@ -107,30 +151,106 @@
   font-family: "Inter", sans-serif !important;
   font-size: 0.85rem !important;
   color: #cfcfcf !important;
+  line-height: 1.5 !important;
 }
 
-/* =========================
-   RESPONSIVE
-========================= */
-@media (max-width: 900px) {
+/* ================================================= */
+/* LARGE TABLET / SMALL DESKTOP */
+/* ================================================= */
+
+@media (max-width: 1200px) {
   .footer {
-    padding: 50px 0 20px;
+    padding: 55px 20px 20px;
+  }
+
+  .footer-logo {
+    width: 140px;
+  }
+
+  .footer-desc {
+    max-width: 260px;
+  }
+
+  .footer-text,
+  .footer-links a {
+    font-size: 0.9rem !important;
   }
 }
 
-@media (max-width: 768px) {
+/* ================================================= */
+/* TABLET */
+/* ================================================= */
+
+@media (max-width: 900px) {
   .footer {
-    text-align: left;
+    padding: 50px 16px 20px;
+  }
+
+  .footer-title {
+    font-size: 1.6rem !important;
+  }
+
+  .footer-heading {
+    font-size: 1.1rem !important;
+  }
+
+  .footer-desc {
+    max-width: 100%;
   }
 
   .footer-map iframe {
-    height: 170px;
+    height: 180px;
+  }
+
+  .footer-bottom {
+    margin-top: 30px;
   }
 }
 
-@media (max-width: 480px) {
+/* ================================================= */
+/* MOBILE */
+/* ================================================= */
+
+@media (max-width: 600px) {
   .footer {
+    padding: 40px 14px 18px;
+  }
+
+  .footer-brand {
     text-align: center;
+  }
+
+  .footer-logo {
+    width: 130px;
+    margin: 0 auto 12px;
+  }
+
+  .footer-title {
+    font-size: 1.5rem !important;
+    margin-bottom: 10px !important;
+  }
+
+  .footer-heading {
+    font-size: 1.05rem !important;
+    margin-bottom: 12px !important;
+  }
+
+  .footer-desc {
+    font-size: 0.9rem !important;
+    line-height: 1.6 !important;
+    margin: 0 auto;
+  }
+
+  .footer-links {
+    text-align: center;
+  }
+
+  .footer-links li {
+    margin-bottom: 9px;
+  }
+
+  .footer-links a {
+    font-size: 0.9rem !important;
   }
 
   .footer-links a:hover {
@@ -139,9 +259,93 @@
 
   .footer-text {
     justify-content: center;
+    text-align: left;
+    max-width: 350px;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    font-size: 0.9rem !important;
+  }
+
+  .footer-map {
+    max-width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .footer-map iframe {
+    height: 200px;
+  }
+
+  .footer-bottom {
+    margin-top: 30px;
+    padding-top: 15px;
+  }
+
+  .footer-copy {
+    font-size: 0.78rem !important;
+    padding: 0 5px;
+  }
+}
+
+/* ================================================= */
+/* SMALL MOBILE */
+/* ================================================= */
+
+@media (max-width: 400px) {
+  .footer {
+    padding: 35px 10px 15px;
+  }
+
+  .footer-logo {
+    width: 115px;
+  }
+
+  .footer-title {
+    font-size: 1.35rem !important;
+  }
+
+  .footer-heading {
+    font-size: 1rem !important;
+  }
+
+  .footer-desc,
+  .footer-text,
+  .footer-links a {
+    font-size: 0.85rem !important;
+  }
+
+  .footer-text {
+    gap: 6px;
+  }
+
+  .footer-map iframe {
+    height: 180px;
+  }
+
+  .footer-copy {
+    font-size: 0.72rem !important;
+  }
+}
+
+/* ================================================= */
+/* VERY SMALL DEVICES */
+/* ================================================= */
+
+@media (max-width: 320px) {
+  .footer {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .footer-logo {
+    width: 105px;
   }
 
   .footer-map iframe {
     height: 160px;
+  }
+
+  .footer-copy {
+    font-size: 0.68rem !important;
   }
 }
