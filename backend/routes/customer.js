@@ -1,190 +1,67 @@
-const express = require("express");
-const auth = require("../middleware/auth");
-const Customer = require("../models/Customer");
-const Bill = require("../models/Bill");
-
-const router = express.Router();
-
-/* ======================================================
-   ADD CUSTOMER (Admin manually adds)
-====================================================== */
-router.post("/", auth(["admin"]), async (req, res) => {
-  try {
-    const { name, phone, address } = req.body;
-
-    if (!name || !phone) {
-      return res.status(400).json({ error: "Name and phone are required" });
-    }
-
-    const existing = await Customer.findOne({ phone });
-    if (existing) {
-      return res.status(400).json({ error: "Customer with this phone already exists" });
-    }
-
-    const customer = new Customer({ name, phone, address });
-    await customer.save();
-
-    res.status(201).json({ message: "Customer added successfully", customer });
-  } catch (error) {
-    console.error("ADD CUSTOMER ERROR:", error);
-    res.status(500).json({ error: error.message });
-  }
+const express=require("express");
+const auth=require("../middleware/auth");
+const Customer=require("../models/Customer");
+const Bill=require("../models/Bill");
+const {id,string,searchText,pagination,fail}=require("../utils/validation");
+const router=express.Router(), admin=auth(["admin"]);
+const customerFields=(body={})=>({
+  name:string(body.name,"name",{max:200}),
+  phone:string(body.phone,"phone",{max:30}),
+  address:string(body.address,"address",{required:false,max:1000})
 });
-
-
-/* ======================================================
-   SEARCH CUSTOMERS FOR AUTOCOMPLETE
-====================================================== */
-router.get("/search", auth(["admin"]), async (req, res) => {
-  try {
-    const search = req.query.q?.trim() || "";
-
-    if (!search) {
-      return res.json([]);
-    }
-
-    const customers = await Customer.find({
-      $or: [
-        {
-          name: {
-            $regex: search,
-            $options: "i",
-          },
-        },
-        {
-          phone: {
-            $regex: search,
-            $options: "i",
-          },
-        },
-      ],
-    })
-      .limit(10)
-      .lean();
-
-    res.json(customers);
-
-  } catch (error) {
-    console.error("SEARCH CUSTOMER ERROR:", error);
-    res.status(500).json({
-      error: error.message,
-    });
-  }
+const emptyStats={totalBills:0,totalSpent:0,pendingAmount:0,lastPurchase:null};
+async function withStats(customers) {
+  if(!customers.length) return customers;
+  const rows=await Bill.aggregate([
+    {$match:{customerMobile:{$in:customers.map(c=>c.phone)}}},
+    {$group:{_id:"$customerMobile",totalBills:{$sum:1},totalSpent:{$sum:"$totalAmount"},pendingAmount:{$sum:{$ifNull:["$pendingAmount",0]}},lastPurchase:{$max:"$createdAt"}}}
+  ]);
+  const map=new Map(rows.map(({_id,...stats})=>[_id,stats]));
+  return customers.map(c=>({...c,...emptyStats,...map.get(c.phone)}));
+}
+router.post("/",admin,async(req,res)=>{
+  const fields=customerFields(req.body);
+  if(await Customer.exists({phone:fields.phone})) fail(409,"Customer with this phone already exists");
+  const customer=await Customer.create(fields);
+  res.status(201).json({message:"Customer added successfully",customer});
 });
-
-
-/* ======================================================
-   GET ALL CUSTOMERS (with search + pagination)
-====================================================== */
-router.get("/", auth(["admin"]), async (req, res) => {
-  try {
-    const page = Math.max(parseInt(req.query.page) || 1, 1);
-    const limit = Math.max(parseInt(req.query.limit) || 10, 1);
-    const search = req.query.search?.trim() || "";
-
-    let query = {};
-
-    if (search) {
-      query.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { phone: { $regex: search, $options: "i" } },
-      ];
-    }
-
-    const total = await Customer.countDocuments(query);
-
-    const customers = await Customer.find(query)
-      .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .lean();
-
-    res.json({ customers, total, page, totalPages: Math.ceil(total / limit) });
-  } catch (error) {
-    console.error("GET CUSTOMERS ERROR:", error);
-    res.status(500).json({ error: error.message });
-  }
+router.get("/search",admin,async(req,res)=>{
+  const search=searchText(req.query.q);
+  if(!search) return res.json([]);
+  res.json(await Customer.find({$or:["name","phone"].map(field=>({[field]:{$regex:search,$options:"i"}}))}).limit(10).lean());
 });
-
-/* ======================================================
-   GET SINGLE CUSTOMER
-====================================================== */
-router.get("/:id", auth(["admin"]), async (req, res) => {
-  try {
-    const customer = await Customer.findById(req.params.id).lean();
-    if (!customer) return res.status(404).json({ error: "Customer not found" });
-    res.json(customer);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
+router.get("/",admin,async(req,res)=>{
+  const {page,limit}=pagination(req.query);
+  const search=searchText(req.query.search), query={};
+  if(search) query.$or=["name","phone"].map(field=>({[field]:{$regex:search,$options:"i"}}));
+  const [total,customers]=await Promise.all([Customer.countDocuments(query),Customer.find(query).sort({createdAt:-1,_id:-1}).skip((page-1)*limit).limit(limit).lean()]);
+  res.json({customers:await withStats(customers),total,page,totalPages:Math.ceil(total/limit)});
 });
-
-/* ======================================================
-   GET CUSTOMER'S BILL HISTORY (by phone match)
-====================================================== */
-router.get("/:id/bills", auth(["admin"]), async (req, res) => {
-  try {
-    const customer = await Customer.findById(req.params.id).lean();
-    if (!customer) return res.status(404).json({ error: "Customer not found" });
-
-    const bills = await Bill.find({
-      customerMobile: customer.phone,
-    })
-      .sort({ createdAt: -1 })
-      .lean();
-
-    // Compute live stats from bills
-    const totalBills = bills.length;
-    const totalSpent = bills.reduce((sum, b) => sum + b.totalAmount, 0);
-    const pendingAmount = bills.reduce((sum, b) => sum + (b.pendingAmount || 0), 0);
-    const lastPurchase = bills.length > 0 ? bills[0].createdAt : null;
-
-    // Update customer stats
-    await Customer.findByIdAndUpdate(req.params.id, {
-      totalBills,
-      totalSpent,
-      pendingAmount,
-      lastPurchase,
-    });
-
-    res.json({ customer, bills, totalBills, totalSpent, pendingAmount, lastPurchase });
-  } catch (error) {
-    console.error("GET CUSTOMER BILLS ERROR:", error);
-    res.status(500).json({ error: error.message });
-  }
+router.get("/:id/bills",admin,async(req,res)=>{
+  const customer=await Customer.findById(id(req.params.id,"customer")).lean();
+  if(!customer) fail(404,"Customer not found");
+  const bills=await Bill.find({customerMobile:customer.phone}).sort({createdAt:-1,_id:-1}).lean();
+  const stats={totalBills:bills.length,totalSpent:bills.reduce((sum,b)=>sum+Number(b.totalAmount||0),0),pendingAmount:bills.reduce((sum,b)=>sum+Number(b.pendingAmount||0),0),lastPurchase:bills[0]?.createdAt||null};
+  res.json({customer:{...customer,...stats},bills,...stats});
 });
-
-/* ======================================================
-   UPDATE CUSTOMER
-====================================================== */
-router.put("/:id", auth(["admin"]), async (req, res) => {
-  try {
-    const { name, phone, address } = req.body;
-
-    const customer = await Customer.findByIdAndUpdate(
-      req.params.id,
-      { name, phone, address },
-      { new: true }
-    );
-
-    if (!customer) return res.status(404).json({ error: "Customer not found" });
-
-    res.json({ message: "Customer updated", customer });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
+router.get("/:id",admin,async(req,res)=>{
+  const customer=await Customer.findById(id(req.params.id,"customer")).lean();
+  if(!customer) fail(404,"Customer not found");
+  res.json((await withStats([customer]))[0]);
 });
-
-/* ======================================================
-   DELETE CUSTOMER
-====================================================== */
-router.delete("/:id", auth(["admin"]), async (req, res) => {
-  try {
-    await Customer.findByIdAndDelete(req.params.id);
-    res.json({ message: "Customer deleted" });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
+router.put("/:id",admin,async(req,res)=>{
+  const customerId=id(req.params.id,"customer"), fields=customerFields(req.body);
+  const old=await Customer.findById(customerId).lean();
+  if(!old) fail(404,"Customer not found");
+  // Bills are linked by phone. Do not detach past bills or rewrite existing invoices.
+  if(old.phone!==fields.phone && await Bill.exists({customerMobile:old.phone})) fail(409,"Cannot change the phone of a customer with existing bills");
+  const customer=await Customer.findByIdAndUpdate(customerId,{$set:fields},{new:true,runValidators:true});
+  if(!customer) fail(404,"Customer not found");
+  res.json({message:"Customer updated",customer});
 });
-
-module.exports = router;
+router.delete("/:id",admin,async(req,res)=>{
+  const customer=await Customer.findByIdAndDelete(id(req.params.id,"customer"));
+  if(!customer) fail(404,"Customer not found");
+  res.json({message:"Customer deleted"});
+});
+module.exports=router;

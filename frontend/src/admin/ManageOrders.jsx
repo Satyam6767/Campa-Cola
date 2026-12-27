@@ -55,7 +55,7 @@ const ManageOrders = () => {
       toast.success("Order status updated!");
       fetchOrders();
     } catch (err) {
-      toast.error("Update failed!");
+      toast.error(err.response?.data?.error || "Update failed!");
     }
   };
 
@@ -101,9 +101,9 @@ const ManageOrders = () => {
             <TableBody>
               {order.items.map((item) => (
                 <TableRow key={item._id}>
-                  <TableCell>{item.productId?.title}</TableCell>
+                  <TableCell>{item.title || item.productId?.title || "Deleted product"}</TableCell>
                   <TableCell>{item.quantity}</TableCell>
-                  <TableCell>₹{item.productId?.price}</TableCell>
+                  <TableCell>₹{item.price ?? item.productId?.price ?? "—"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

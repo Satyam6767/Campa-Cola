@@ -1,47 +1,37 @@
 import { useEffect, useState, useContext } from "react";
+import { CartContext } from "../context/CartContext";
 import { AuthContext } from "../context/AuthContext";
 import { useNavigate, useParams } from "react-router-dom";
 import API from "../api/api";
 import { Container, Typography, CardMedia, Button, CircularProgress } from "@mui/material";
-import { toast } from "react-toastify";
 
 const ProductDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { token } = useContext(AuthContext);
+  const { token, role } = useContext(AuthContext);
 
   const [product, setProduct] = useState(null);
+  const [error,setError] = useState("");
+  const { addToCart } = useContext(CartContext);
 
   const fetchProduct = async () => {
+    setProduct(null); setError("");
     try {
       const { data } = await API.get(`/products/${id}`);
       setProduct(data);
     } catch (error) {
-      console.log(error);
+      setError(error.response?.status===404?"Product not found":"Unable to load product.");
     }
   };
 
-  useEffect(() => {
-    fetchProduct();
-  }, []);
-
+  useEffect(() => { fetchProduct(); }, [id]);
   const handleAddToCart = async () => {
     if (!token) return navigate("/login");
-
-    try {
-      await API.post(
-        "/cart/add",
-        { productId: product._id, quantity: 1 },
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        }
-      );
-      toast.success("Added to cart!");
-    } catch (err) {
-      console.log(err);
-    }
+    if (role !== "user") return;
+    await addToCart(product);
   };
 
+  if (error) return <Container sx={{ mt: 4 }}><Typography color="error">{error}</Typography></Container>;
   if (!product)
     return (
       <CircularProgress
@@ -68,9 +58,10 @@ const ProductDetails = () => {
       <Button
         variant="contained"
         sx={{ mt: 3 }}
+        disabled={product.stock <= 0 || role === "admin"}
         onClick={handleAddToCart}
       >
-        Add to Cart
+        {product.stock <= 0 ? "Out of Stock" : "Add to Cart"}
       </Button>
     </Container>
   );

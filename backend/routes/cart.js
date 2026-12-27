@@ -1,74 +1,34 @@
-const express = require("express");
-const auth = require("../middleware/auth");
-const Cart = require("../models/Cart");
-const router = express.Router();
-
-// Add Item to Cart
-router.post("/add", auth(), async (req, res) => {
-  try {
-    const { productId, quantity } = req.body;
-    const userId = req.user.id;
-
-    let cart = await Cart.findOne({ userId });
-
-    if (!cart) {
-      cart = await Cart.create({
-        userId,
-        items: [{ productId, quantity }]
-      });
+const express=require("express");
+const auth=require("../middleware/auth");
+const Product=require("../models/Product");
+const transaction=require("../utils/transaction");
+const {active}=require("../utils/inventory");
+const {id,quantity,fail}=require("../utils/validation");
+const {lockUser,loadCart,saveCart,populatedCart}=require("../utils/cartStore");
+const router=express.Router(), user=auth(["user"]);
+const mutate=(mode)=>async(req,res)=>{
+  const productId=id(req.body?.productId,"product");
+  const qty=mode==="remove"?0:quantity(req.body?.quantity??1);
+  const cart=await transaction(async session=>{
+    await lockUser(req.user.id,session);
+    const {docs,items}=await loadCart(req.user.id,session);
+    const index=items.findIndex(i=>i.productId===productId);
+    if(mode==="remove") {
+      if(index!==-1) items.splice(index,1);
     } else {
-      const itemIndex = cart.items.findIndex(
-        (item) => item.productId.toString() === productId
-      );
-
-      if (itemIndex >= 0) {
-        cart.items[itemIndex].quantity += quantity;
-      } else {
-        cart.items.push({ productId, quantity });
-      }
-
-      await cart.save();
+      if(mode==="update" && index===-1) fail(404,"Cart item not found");
+      const next=mode==="add" ? (index===-1?0:items[index].quantity)+qty : qty;
+      const product=await Product.findOne({_id:productId,...active}).session(session).lean();
+      if(!product || next>product.stock) fail(400,"Product not available in requested quantity");
+      if(index===-1) items.push({productId,quantity:next}); else items[index].quantity=next;
     }
-
-    res.json({ msg: "Item added to cart", cart });
-
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// Get Cart Items
-router.get("/", auth(), async (req, res) => {
-  const userId = req.user.id;
-
-  const cart = await Cart.findOne({ userId }).populate("items.productId");
-
-  res.json(cart || { items: [] });
-});
-
-
-// Remove Item from Cart
-router.delete("/remove", auth(), async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const { productId } = req.body;
-
-    const cart = await Cart.findOne({ userId });
-    if (!cart) {
-      return res.status(404).json({ msg: "Cart not found" });
-    }
-
-    cart.items = cart.items.filter(
-      (item) => item.productId.toString() !== productId
-    );
-
-    await cart.save();
-
-    res.json({ msg: "Item removed from cart", cart });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-
-module.exports = router;
+    await saveCart(req.user.id,docs,items,session);
+    return populatedCart(req.user.id,session);
+  });
+  res.json({msg:mode==="remove"?"Item removed from cart":mode==="update"?"Cart updated":"Item added to cart",cart});
+};
+router.post("/add",user,mutate("add"));
+router.put("/update",user,mutate("update"));
+router.get("/",user,async(req,res)=>res.json(await populatedCart(req.user.id)));
+router.delete("/remove",user,mutate("remove"));
+module.exports=router;

@@ -8,6 +8,7 @@ import {
   DialogTitle, DialogContent, DialogActions, Chip,
   CircularProgress, Tooltip, Avatar,
 } from "@mui/material";
+import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
 import AddCircleIcon from "@mui/icons-material/AddCircle";
 import CategoryIcon from "@mui/icons-material/Category";
@@ -29,6 +30,7 @@ const ManageCategories = () => {
   const { token } = useContext(AuthContext);
   const [categories, setCategories]   = useState([]);
   const [category, setCategory]       = useState("");
+  const [editId,setEditId]=useState(null);
   const [loading, setLoading]         = useState(true);
   const [adding, setAdding]           = useState(false);
   const [search, setSearch]           = useState("");
@@ -58,16 +60,17 @@ const ManageCategories = () => {
     if (!category.trim()) return toast.error("Enter category name");
     try {
       setAdding(true);
-      await API.post(
-        "/categories",
+      await API[editId?"put":"post"](
+        editId?`/categories/${editId}`:"/categories",
         { name: category },
         { headers: { Authorization: `Bearer ${token}` } }
       );
-      toast.success("Category added!");
+      toast.success(editId?"Category updated!":"Category added!");
+      setEditId(null);
       setCategory("");
       fetchCategories();
-    } catch {
-      toast.error("Failed to add category");
+    } catch (err) {
+      toast.error(err.response?.data?.error || "Failed to save category");
     } finally {
       setAdding(false);
     }
@@ -89,8 +92,8 @@ const ManageCategories = () => {
       setDeleteOpen(false);
       setCategoryToDelete(null);
       fetchCategories();
-    } catch {
-      toast.error("Delete failed");
+    } catch (err) {
+      toast.error(err.response?.data?.error || "Delete failed");
     } finally {
       setDeleting(false);
     }
@@ -149,7 +152,7 @@ const ManageCategories = () => {
         }}
       >
         <Typography sx={{ fontWeight: 700, mb: 1.5, color: BLUE, fontSize: 14 }}>
-          ➕ Add New Category
+          {editId?"Edit Category":"➕ Add New Category"}
         </Typography>
         <Divider sx={{ mb: 2 }} />
 
@@ -199,8 +202,9 @@ const ManageCategories = () => {
               transition: "all 0.2s ease",
             }}
           >
-            {adding ? "Adding..." : "Add Category"}
+            {adding ? "Saving..." : editId ? "Update Category" : "Add Category"}
           </Button>
+          {editId && <Button onClick={()=>{setEditId(null);setCategory("");}}>Cancel</Button>}
         </Box>
 
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, fontSize: 12 }}>
@@ -312,6 +316,7 @@ const ManageCategories = () => {
                   </TableCell>
 
                   <TableCell align="center">
+                    <Tooltip title="Edit Category" arrow><IconButton size="small" onClick={()=>{setEditId(c._id);setCategory(c.name);window.scrollTo({top:0,behavior:"smooth"});}}><EditIcon fontSize="small" /></IconButton></Tooltip>
                     <Tooltip title="Delete Category" arrow>
                       <IconButton
                         size="small"
@@ -368,7 +373,7 @@ const ManageCategories = () => {
             <strong style={{ color: BLUE }}>"{categoryToDelete?.name}"</strong>?
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1, fontSize: 13 }}>
-            ⚠️ Products using this category will not be deleted.
+            Products must be reassigned before an in-use category can be deleted.
           </Typography>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>

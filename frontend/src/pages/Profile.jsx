@@ -7,6 +7,7 @@ import { useNavigate } from "react-router-dom";
 const Profile = () => {
   const { token } = useContext(AuthContext);
   const [user, setUser] = useState(null);
+  const [error,setError]=useState("");
   const navigate = useNavigate();
 
   const fetchUser = async () => {
@@ -16,16 +17,17 @@ const Profile = () => {
       });
       setUser(data);
     } catch (error) {
-      navigate("/login");
+      if(error.response?.status===401) navigate("/login"); else setError("Unable to load profile.");
     }
   };
 
   useEffect(() => {
     if (!token) return navigate("/login");
     fetchUser();
-  }, []);
+  }, [token]);
 
-  if (!user) return null;
+  if (error) return <Container sx={{ mt: 4 }}><Typography color="error">{error}</Typography></Container>;
+  if (!user) return <Container sx={{ mt: 4 }}><Typography>Loading profile...</Typography></Container>;
 
   return (
     <Container sx={{ mt: 4 }}>

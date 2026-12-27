@@ -1,165 +1,47 @@
+require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
 const mongoose = require("mongoose");
-const passport = require("passport");
-const jwt = require("jsonwebtoken");
-
-require("dotenv").config();
-require("./passport");
-
+const passport = require("./passport");
 const authRoute = require("./routes/auth");
-const productRoute = require("./routes/product");
-const orderRoute = require("./routes/order");
-const categoryRoute = require("./routes/category");
-const billingRoute = require("./routes/billing");
-const adminDashboardRoute = require("./routes/dashboard");
-const cartRoute = require("./routes/cart");
-const customerRoute = require("./routes/customer");
-
+const { HttpError } = require("./utils/validation");
 const app = express();
-
-
-// ===============================
-// MIDDLEWARES
-// ===============================
-
-app.use(
-  cors({
-    origin: [
-  "http://localhost:5173",
-  "https://www.jankienterprisespupri.com",
-  "https://jankienterprisespupri.com",
-],
-    credentials: true,
-  })
-);
-
-app.use(express.json());
-
-// Passport Initialize Only (JWT based auth → no session needed)
+app.disable("x-powered-by");
+if (process.env.TRUST_PROXY_HOPS) app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS));
+const origins = (process.env.CORS_ORIGINS || "http://localhost:5173,https://www.jankienterprisespupri.com,https://jankienterprisespupri.com").split(",").map(s=>s.trim()).filter(Boolean);
+app.use(cors({origin:origins,credentials:true}));
+app.use((req,res,next)=>{
+  res.set("X-Content-Type-Options","nosniff");
+  res.set("Referrer-Policy","no-referrer");
+  res.set("X-Frame-Options","DENY");
+  if (req.path.startsWith("/api/auth") || req.path.startsWith("/auth")) res.set("Cache-Control","no-store");
+  next();
+});
+app.use(express.json({limit:"1mb"}));
 app.use(passport.initialize());
-
-
-// ===============================
-// API ROUTES
-// ===============================
-
-app.use("/api/auth", authRoute);
-app.use("/api/products", productRoute);
-app.use("/api/orders", orderRoute);
-app.use("/api/categories", categoryRoute);
-app.use("/api/billing", billingRoute);
-app.use("/api/admin/dashboard", adminDashboardRoute);
-app.use("/api/cart", cartRoute);
-app.use("/api/customers", customerRoute);
-
-
-// ===============================
-// GOOGLE AUTH ROUTES
-// ===============================
-
-// Step 1 → Redirect to Google Login
-app.get(
-  "/auth/google",
-  passport.authenticate("google", {
-    scope: ["profile", "email"],
-    session: false,
-  })
-);
-
-
-// Step 2 → Google Callback
-app.get(
-  "/auth/google/callback",
-  passport.authenticate("google", {
-    failureRedirect: "/login",
-    session: false,
-  }),
-  (req, res) => {
-    try {
-      // Create JWT token after successful Google login
-      const token = jwt.sign(
-        {
-          id: req.user._id,
-          role: req.user.role,
-          name: req.user.name,
-          email: req.user.email,
-        },
-        process.env.JWT_SECRET,
-        {
-          expiresIn: "7d",
-        }
-      );
-
-      // Redirect frontend with token
-      res.redirect(
-        `https://www.jankienterprisespupri.com/login-success?token=${token}`
-      );
-
-    } catch (error) {
-      console.log(error);
-
-      res.status(500).json({
-        msg: "Google Login Failed",
-      });
-    }
-  }
-);
-
-
-// ===============================
-// DEFAULT ROUTE
-// ===============================
-
-app.get("/", (req, res) => {
-  res.send("CampaCola Backend Running");
+app.use("/api/auth",authRoute);
+app.use("/auth",authRoute.googleRouter);
+for (const [path,file] of Object.entries({products:"product",orders:"order",categories:"category",billing:"billing","admin/dashboard":"dashboard",cart:"cart",customers:"customer"})) app.use("/api/"+path,require("./routes/"+file));
+app.get("/",(req,res)=>res.send("CampaCola Backend Running"));
+app.use((req,res)=>res.status(404).json({error:"Route not found"}));
+app.use((err,req,res,next)=>{
+  if (res.headersSent) return next(err);
+  if (err instanceof HttpError) return res.status(err.status).json({error:err.message,msg:err.message});
+  if (err.code===11000) return res.status(409).json({error:"A record with these details already exists",msg:"A record with these details already exists"});
+  if (["ValidationError","CastError"].includes(err.name)) return res.status(400).json({error:"Invalid request data"});
+  if (err.status===400 || err.status===413) return res.status(err.status).json({error:"Invalid or oversized request"});
+  console.error("Request failed:",err.name,err.code || "");
+  res.status(500).json({error:"Internal server error"});
 });
-
-
-// ===============================
-// 404 HANDLER
-// ===============================
-
-app.use((req, res) => {
-  res.status(404).json({
-    error: "Route not found",
-  });
-});
-
-
-// ===============================
-// GLOBAL ERROR HANDLER
-// ===============================
-
-app.use((err, req, res, next) => {
-  console.error(err.stack);
-
-  res.status(500).json({
-    error: err.message,
-  });
-});
-
-
-// ===============================
-// DATABASE CONNECTION
-// ===============================
-
-mongoose
-  .connect(process.env.MONGO_URL)
-  .then(() => {
-    console.log("MongoDB Connected");
-  })
-  .catch((err) => {
-    console.log(err);
-  });
-
-
-// ===============================
-// SERVER START
-// ===============================
-
-const PORT = process.env.PORT || 5000;
-
-app.listen(PORT, () => {
-  console.log(`Server running on PORT ${PORT}`);
-});
+async function start() {
+  if (!process.env.MONGO_URL || !process.env.JWT_SECRET) throw Error("MONGO_URL and JWT_SECRET are required");
+  if (process.env.NODE_ENV==="production" && (Buffer.byteLength(process.env.JWT_SECRET)<32 || process.env.JWT_SECRET.startsWith("REPLACE_"))) throw Error("Use a strong random JWT_SECRET of at least 32 bytes in production");
+  await mongoose.connect(process.env.MONGO_URL);
+  // Ensure model indexes before accepting writes (including invoice and checkout uniqueness).
+  await Promise.all(Object.values(mongoose.models).map(model=>model.init()));
+  console.log("MongoDB Connected");
+  const PORT = process.env.PORT || 5000;
+  return app.listen(PORT,()=>console.log(`Server running on PORT ${PORT}`));
+}
+if (require.main===module) start().catch(err=>{console.error("Startup failed:",err.name,err.message);process.exitCode=1; mongoose.disconnect().catch(()=>{});});
+module.exports = {app,start};

@@ -78,7 +78,7 @@ const MasterList = () => {
     try {
       setLoading(true);
       const res = await API.get(
-        `/customers?page=${pg + 1}&limit=${rowsPerPage}&search=${debouncedSearch}`,
+        `/customers?page=${pg + 1}&limit=${rowsPerPage}&search=${encodeURIComponent(debouncedSearch)}`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       setCustomers(res.data.customers || []);

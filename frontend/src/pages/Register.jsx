@@ -1,6 +1,6 @@
 import { useState, useContext } from "react";
 import { AuthContext } from "../context/AuthContext";
-import API from "../api/api";
+import API, { googleLoginUrl } from "../api/api";
 import {
   Container,
   TextField,
@@ -11,7 +11,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import "../mystyle/Login.css";
-import logo from "../../public/final-logo.jpeg";
+const logo = "/final-logo.jpeg";
 
 import FacebookIcon from "@mui/icons-material/Facebook";
 import TwitterIcon from "@mui/icons-material/Twitter";
@@ -20,6 +20,7 @@ import GoogleIcon from "@mui/icons-material/Google";
 const Register = () => {
   const { loginUser } = useContext(AuthContext);
   const navigate = useNavigate();
+  const [submitting,setSubmitting]=useState(false);
 
   const [userData, setUserData] = useState({
     name: "",
@@ -34,6 +35,8 @@ const Register = () => {
   };
 
   const handleRegister = async () => {
+    if(submitting)return;
+    setSubmitting(true);
     try {
       await API.post("/auth/register", userData);
 
@@ -47,9 +50,8 @@ const Register = () => {
 
       navigate("/");
     } catch (err) {
-      toast.error("Registration failed! Email may already exist.");
-      console.log(err);
-    }
+      toast.error(err.response?.data?.msg || err.response?.data?.error || "Registration failed");
+    } finally {setSubmitting(false);}
   };
 
   return (
@@ -68,15 +70,15 @@ const Register = () => {
               Register quickly using social media
             </Typography>
 
-            <Button className="social-btn facebook" startIcon={<FacebookIcon />}>
+            <Button className="social-btn facebook" startIcon={<FacebookIcon />} onClick={()=>toast.info("Facebook Login Coming Soon")}>
               Continue with Facebook
             </Button>
 
-            <Button className="social-btn twitter" startIcon={<TwitterIcon />}>
+            <Button className="social-btn twitter" startIcon={<TwitterIcon />} onClick={()=>toast.info("Twitter Login Coming Soon")}>
               Continue with Twitter
             </Button>
 
-            <Button className="social-btn google" startIcon={<GoogleIcon />}>
+            <Button className="social-btn google" startIcon={<GoogleIcon />} onClick={()=>{window.location.href=googleLoginUrl();}}>
               Continue with Google
             </Button>
 
@@ -145,8 +147,9 @@ const Register = () => {
               variant="contained"
               className="login-btn"
               onClick={handleRegister}
+              disabled={submitting}
             >
-              Register
+              {submitting ? "Registering..." : "Register"}
             </Button>
 
             <Typography sx={{ mt: 3 }}>

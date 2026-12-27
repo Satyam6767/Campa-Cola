@@ -1,72 +1,61 @@
-import { createContext, useState, useContext, useEffect } from "react";
-import axios from "axios";
-import { AuthContext } from "./AuthContext";
-
-export const CartContext = createContext();
-
-export const CartProvider = ({ children }) => {
-  const [cart, setCart] = useState({ items: [] });
-  const { token, role } = useContext(AuthContext);
-
-  // =========================
-  // ADD TO CART (FIXED)
-  // =========================
-  const addToCart = async (product, quantity = 1) => {
-    if (!token || role !== "user") return;
-
-    try {
-      const res = await axios.post(
-        "https://campa-cola-1.onrender.com/api/cart/add",
-        {
-          productId: product._id,
-          quantity: quantity,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-
-      setCart(res.data.cart);
-    } catch (error) {
-      console.error(
-        "Add to cart error:",
-        error.response?.data || error.message
-      );
-    }
-  };
-
-  // =========================
-  // FETCH CART
-  // =========================
-  const fetchCart = async () => {
-    if (!token || role !== "user") return;
-
-    try {
-      const res = await axios.get(
-        "https://campa-cola-1.onrender.com/api/cart",
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-
-      setCart(res.data || { items: [] });
-    } catch (error) {
-      console.error("Fetch cart error:", error.message);
-    }
-  };
-
-  // Fetch cart on login
-  useEffect(() => {
-    fetchCart();
-  }, [token]);
-
-  return (
-    <CartContext.Provider value={{ cart, addToCart, fetchCart }}>
-      {children}
-    </CartContext.Provider>
-  );
+import {createContext,useState,useContext,useEffect,useCallback,useRef} from "react";
+import {toast} from "react-toastify";
+import API from "../api/api";
+import {AuthContext} from "./AuthContext";
+export const CartContext=createContext();
+const empty={items:[]};
+export const CartProvider=({children})=>{
+  const {token,role}=useContext(AuthContext);
+  const [cart,setCart]=useState(empty);
+  const [loading,setLoading]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const current=useRef({token,role});
+  current.current={token,role};
+  const sequence=useRef(0), queue=useRef(Promise.resolve());
+  const fetchCart=useCallback(async()=>{
+    if(!token||role!=="user")return empty;
+    const run=++sequence.current;
+    setLoading(true);setError("");
+    try{
+      const {data}=await API.get("/cart",{headers:{Authorization:`Bearer ${token}`}});
+      if(current.current.token===token&&run===sequence.current)setCart(data||empty);
+      return data||empty;
+    }catch(err){
+      if(current.current.token===token&&run===sequence.current)setError(err.response?.data?.error||"Failed to load cart");
+      return null;
+    }finally{if(current.current.token===token&&run===sequence.current)setLoading(false);}
+  },[token,role]);
+  useEffect(()=>{
+    sequence.current++;
+    setCart(empty);setError("");setBusy(false);setLoading(false);
+    if(token&&role==="user")fetchCart();
+  },[token,role,fetchCart]);
+  const mutate=useCallback((method,url,body)=>{
+    if(!token||role!=="user")return Promise.resolve(false);
+    const operation=queue.current.catch(()=>{}).then(async()=>{
+      if(current.current.token!==token)return false;
+      const run=++sequence.current;
+      setBusy(true);setLoading(false);setError("");
+      try{
+        const {data}=await API.request({method,url,data:body,headers:{Authorization:`Bearer ${token}`}});
+        if(current.current.token===token&&sequence.current===run)setCart(data.cart||empty);
+        return true;
+      }catch(err){
+        if(current.current.token===token)toast.error(err.response?.data?.error||err.response?.data?.msg||"Cart update failed");
+        return false;
+      }finally{if(current.current.token===token)setBusy(false);}
+    });
+    queue.current=operation;
+    return operation;
+  },[token,role]);
+  const addToCart=useCallback(async(product,quantity=1)=>{
+    const success=await mutate("post","/cart/add",{productId:product._id,quantity});
+    if(success)toast.success("Added to cart!");
+    return success;
+  },[mutate]);
+  const updateQty=useCallback((productId,quantity)=>mutate("put","/cart/update",{productId,quantity}),[mutate]);
+  const removeItem=useCallback(productId=>mutate("delete","/cart/remove",{productId}),[mutate]);
+  const clearCart=useCallback(()=>{sequence.current++;setCart(empty);setError("");setLoading(false);},[]);
+  return <CartContext.Provider value={{cart,loading,busy,error,addToCart,fetchCart,updateQty,removeItem,clearCart}}>{children}</CartContext.Provider>;
 };

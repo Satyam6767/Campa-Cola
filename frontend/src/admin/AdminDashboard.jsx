@@ -17,6 +17,7 @@ import {
   TableBody,
   Avatar,
   CircularProgress,
+  TextField,
   LinearProgress,
   useMediaQuery,
   useTheme,
@@ -223,25 +224,35 @@ const AdminDashboard = () => {
   const [data, setData] = useState(null);
 
   const [loading, setLoading] = useState(true);
+  const [error,setError] = useState("");
+  const [selectedMonth,setSelectedMonth] = useState("");
+  const [monthLoading,setMonthLoading] = useState(false);
 
   /* ======================================================
      FETCH DASHBOARD DATA
   ====================================================== */
 
   useEffect(() => {
+    let active = true;
+    if(selectedMonth) setMonthLoading(true);
+    setError("");
     API.get("/admin/dashboard", {
+      params: selectedMonth ? {month:selectedMonth} : {},
       headers: {
         Authorization: `Bearer ${token}`,
       },
     })
       .then((res) => {
+        if(!active)return;
         setData(res.data);
-        setLoading(false);
+        setLoading(false);setMonthLoading(false);
       })
       .catch(() => {
-        setLoading(false);
+        if(!active)return;
+        setError("Unable to load dashboard.");setLoading(false);setMonthLoading(false);
       });
-  }, [token]);
+    return ()=>{active=false;};
+  }, [token,selectedMonth]);
 
   /* ======================================================
      LOADING
@@ -264,7 +275,7 @@ const AdminDashboard = () => {
     );
   }
 
-  if (!data) return null;
+  if (!data) return <Box sx={{p:3}}><Typography color="error">{error || "No dashboard data available"}</Typography><Button onClick={()=>window.location.reload()}>Retry</Button></Box>;
 
   /* ======================================================
      PAYMENT CHIP
@@ -326,7 +337,7 @@ const AdminDashboard = () => {
      CURRENT MONTH
   ====================================================== */
 
-  const currentMonth = new Date().getMonth();
+  const currentMonth = Number(new Intl.DateTimeFormat("en-US",{month:"numeric",timeZone:"Asia/Kolkata"}).format(new Date()))-1;
 
   /* ======================================================
      MONTHLY SUMMARY
@@ -446,7 +457,7 @@ const AdminDashboard = () => {
       >
         <Grid item xs={6} sm={6} md={3}>
           <StatCard
-            title="Total Revenue"
+            title="Total Billed Sales"
             value={`₹${(
               data.totalRevenue || 0
             ).toLocaleString()}`}
@@ -461,7 +472,7 @@ const AdminDashboard = () => {
               />
             }
             gradient={`linear-gradient(135deg, ${BLUE}, #1a4a7a)`}
-            sub={`${data.totalBills} bills`}
+            sub={`Received ₹${(data.totalCollected || 0).toLocaleString()} • ${data.totalBills} bills`}
             delay={0}
           />
         </Grid>
@@ -523,7 +534,7 @@ const AdminDashboard = () => {
               />
             }
             gradient="linear-gradient(135deg, #00695c, #00897b)"
-            sub={`${data.lowStockProducts?.length || 0} low stock`}
+            sub={`${data.lowStockCount ?? data.lowStockProducts?.length ?? 0} low stock`}
             delay={240}
           />
         </Grid>
@@ -548,7 +559,7 @@ const AdminDashboard = () => {
       >
         <Grid item xs={6} md={3}>
           <StatCard
-            title="Today's Revenue"
+            title="Today's Billed Sales"
             value={`₹${(
               data.todayRevenue || 0
             ).toLocaleString()}`}
@@ -569,7 +580,7 @@ const AdminDashboard = () => {
 
         <Grid item xs={6} md={3}>
           <StatCard
-            title="Monthly Revenue"
+            title="Monthly Billed Sales"
             value={`₹${(
               data.monthRevenue || 0
             ).toLocaleString()}`}
@@ -784,7 +795,7 @@ const AdminDashboard = () => {
             <Tooltip
               formatter={(v) => [
                 `₹${v.toLocaleString()}`,
-                "Revenue",
+                "Sales",
               ]}
               contentStyle={{
                 borderRadius: 8,
@@ -860,7 +871,7 @@ const AdminDashboard = () => {
               },
             }}
           >
-            Monthly Revenue
+            Monthly Billed Sales
           </Typography>
 
           <Typography
@@ -999,7 +1010,7 @@ const AdminDashboard = () => {
             <Tooltip
               formatter={(v) => [
                 `₹${v.toLocaleString()}`,
-                "Revenue",
+                "Sales",
               ]}
               contentStyle={{
                 borderRadius: 8,
@@ -1626,16 +1637,17 @@ const AdminDashboard = () => {
               },
             }}
           >
-            August Product Sales
+            {data.selectedMonthLabel || "Monthly"} Product Sales
           </Typography>
+          <TextField type="month" size="small" value={selectedMonth || data.selectedMonth || ""} onChange={e=>{if(e.target.value)setSelectedMonth(e.target.value);}} inputProps={{"aria-label":"Product sales month"}} sx={{ml:"auto",maxWidth:165}}/>
         </Box>
-
-        {data.augustProductSales?.length === 0 ? (
+        {error && <Typography color="error">{error}</Typography>}
+        {monthLoading ? <CircularProgress size={24}/> : data.monthProductSales?.length === 0 ? (
           <Typography
             color="text.secondary"
             fontSize={13}
           >
-            No August sales found
+            No product sales found for this month
           </Typography>
         ) : (
           <Box
@@ -1705,7 +1717,7 @@ const AdminDashboard = () => {
               </TableHead>
 
               <TableBody>
-                {data.augustProductSales?.map(
+                {data.monthProductSales?.map(
                   (p) => (
                     <TableRow
                       key={p.id}

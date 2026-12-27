@@ -1,52 +1,24 @@
-import { useContext, useEffect, useState } from "react";
-import API from "../api/api";
+import { useContext, useEffect } from "react";
+import { CartContext } from "../context/CartContext";
 import { AuthContext } from "../context/AuthContext";
 import { Container, Typography, Box, Button, IconButton, TextField } from "@mui/material";
 import DeleteIcon from "@mui/icons-material/Delete";
 import { useNavigate } from "react-router-dom";
 
 const Cart = () => {
-  const { token } = useContext(AuthContext);
-  const [cart, setCart] = useState(null);
+  const { token, role } = useContext(AuthContext);
+  const { cart, loading, error, busy, fetchCart, updateQty, removeItem } = useContext(CartContext);
   const navigate = useNavigate();
 
-  const fetchCart = async () => {
-    try {
-      const { data } = await API.get("/cart", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      setCart(data);
-    } catch (error) {
-      console.log(error);
-    }
-  };
-
   useEffect(() => {
-    if (!token) return navigate("/login");
-    fetchCart();
-  }, [token]);
+    if (!token) navigate("/login", { replace: true });
+    else if (role !== "user") navigate("/", { replace: true });
+  }, [token, role, navigate]);
 
-const removeItem = async (productId) => {
-  await API.delete("/cart/remove", {
-    headers: { Authorization: `Bearer ${token}` },
-    data: { productId }, // 👈 IMPORTANT
-  });
-  fetchCart();
-};
-
-
-  const updateQty = async (productId, qty) => {
-    await API.put(
-      "/cart/update",
-      { productId, quantity: qty },
-      {
-        headers: { Authorization: `Bearer ${token}` },
-      }
-    );
-    fetchCart();
-  };
-
-  if (!cart) return null;
+  if (!token || role !== "user") return null;
+  if (loading && !cart.items.length) return <Container sx={{ mt: 4 }}><Typography>Loading cart...</Typography></Container>;
+  if (error) return <Container sx={{ mt: 4 }}><Typography color="error">{error}</Typography><Button onClick={fetchCart}>Retry</Button></Container>;
+  const unavailable = cart.items.some(item => item.productId.archived || item.quantity > item.productId.stock);
 
   return (
     <Container sx={{ mt: 4 }}>
@@ -80,18 +52,21 @@ const removeItem = async (productId) => {
             <Box flex={1}>
               <Typography fontWeight="bold">{item.productId.title}</Typography>
               <Typography>₹{item.productId.price}</Typography>
+              {(item.productId.archived || item.quantity > item.productId.stock) && <Typography color="error" variant="caption">Unavailable quantity</Typography>}
             </Box>
 
             <TextField
               type="number"
               size="small"
               value={item.quantity}
-              onChange={(e) => updateQty(item.productId._id, Number(e.target.value))}
+              disabled={busy || item.productId.archived}
+              inputProps={{ min: 1, step: 1 }}
+              onChange={(e) => { const qty=Number(e.target.value); if(Number.isSafeInteger(qty)&&qty>0) updateQty(item.productId._id,qty); }}
               sx={{ width: "70px" }}
             />
 
             <IconButton
-              color="error"
+              color="error" disabled={busy}
               onClick={() => removeItem(item.productId._id)}
             >
               <DeleteIcon />
@@ -104,6 +79,7 @@ const removeItem = async (productId) => {
         <Button
           fullWidth
           variant="contained"
+          disabled={busy || unavailable}
           onClick={() => navigate("/checkout")}
           sx={{ mt: 3 }}
         >

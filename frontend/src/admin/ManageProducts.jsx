@@ -148,8 +148,8 @@ const ManageProducts = () => {
     setEditId(product._id);
     setFormData({
       title:       product.title       || "",
-      price:       product.price       || "",
-      stock:       product.stock       || "",
+      price:       product.price       ?? "",
+      stock:       product.stock       ?? "",
       image:       product.image       || "",
       description: product.description || "",
       category:    product.category    || "",
@@ -163,7 +163,7 @@ const ManageProducts = () => {
   };
 
   const handleSubmit = async () => {
-    if (!formData.title || !formData.price || formData.stock === "") {
+    if (!formData.title.trim() || formData.price === "" || formData.stock === "") {
       return toast.error("Title, price and stock are required");
     }
     try {

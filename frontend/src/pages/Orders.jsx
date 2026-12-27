@@ -12,6 +12,8 @@ import { useNavigate } from "react-router-dom";
 
 const Orders = () => {
   const [orders, setOrders] = useState([]);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
   const { token } = useContext(AuthContext);
   const navigate = useNavigate();
 
@@ -22,8 +24,8 @@ const Orders = () => {
       });
       setOrders(data);
     } catch (err) {
-      console.log(err);
-    }
+      setError("Unable to load orders.");
+    } finally { setLoading(false); }
   };
 
   useEffect(() => {
@@ -37,7 +39,7 @@ const Orders = () => {
         My Orders
       </Typography>
 
-      {orders.length === 0 ? (
+      {loading ? <Typography>Loading orders...</Typography> : error ? <Typography color="error">{error}</Typography> : orders.length === 0 ? (
         <Typography>No orders found!</Typography>
       ) : (
         orders.map((order) => (
@@ -53,8 +55,8 @@ const Orders = () => {
               <Divider sx={{ my: 1 }} />
 
               {order.items.map((item) => (
-                <Typography key={item.productId._id}>
-                  {item.productId.title} x {item.quantity}
+                <Typography key={item._id || item.productId?._id}>
+                  {item.title || item.productId?.title || "Deleted product"} x {item.quantity}
                 </Typography>
               ))}
 

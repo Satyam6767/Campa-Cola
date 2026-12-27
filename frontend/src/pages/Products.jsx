@@ -18,12 +18,14 @@ import API from "../api/api";
 const Products = ({ limit, showViewMore }) => {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error,setError] = useState("");
 
   const { token, role } = useContext(AuthContext);
   const { addToCart } = useContext(CartContext);
   const navigate = useNavigate();
 
   useEffect(() => {
+    setLoading(true); setError("");
     const url = limit ? `/products?limit=${limit}` : "/products";
 
     API.get(url)
@@ -33,6 +35,7 @@ const Products = ({ limit, showViewMore }) => {
       })
       .catch((err) => {
         console.error("Error fetching products:", err);
+        setError("Unable to load products. Please try again.");
         setLoading(false);
       });
   }, [limit]);
@@ -56,6 +59,8 @@ const Products = ({ limit, showViewMore }) => {
           <Typography align="center" className="loading-text">
             Loading products...
           </Typography>
+        ) : error ? (
+          <Typography color="error" align="center">{error}</Typography>
         ) : (
           <>
             <Box
@@ -64,16 +69,6 @@ const Products = ({ limit, showViewMore }) => {
               }`}
             >
               {products
-                .filter((product) => {
-                  const title = product.title.toLowerCase();
-
-                  return (
-                    title.includes("campa") ||
-                    title.includes("raskik") ||
-                    title.includes("sun crush") ||
-                    title.includes("independence")
-                  );
-                })
                 .map((product) => (
                   <Card className="product-card" key={product._id}>
                     <CardMedia
@@ -98,9 +93,10 @@ const Products = ({ limit, showViewMore }) => {
                           variant="contained"
                           fullWidth
                           className="add-to-cart-btn"
+                          disabled={product.stock <= 0}
                           onClick={() => addToCart(product)}
                         >
-                          Add to Cart
+                          {product.stock <= 0 ? "Out of Stock" : "Add to Cart"}
                         </Button>
                       )}
                     </CardContent>

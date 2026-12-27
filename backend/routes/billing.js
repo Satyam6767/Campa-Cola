@@ -1,375 +1,112 @@
 const express = require("express");
 const auth = require("../middleware/auth");
 const Bill = require("../models/Bill");
-const Product = require("../models/Product");
 const Counter = require("../models/Counter");
-
+const transaction = require("../utils/transaction");
+const { adjustInventory, attachProducts } = require("../utils/inventory");
+const { fail, id, string, money, quantity, list, searchText, pagination } = require("../utils/validation");
+const {financialYear,invoicePrefix,indiaDay,istDate} = require("../utils/businessDate");
 const router = express.Router();
+const admin = auth(["admin"]);
 
-/* ======================================================
-   CREATE BILL
-====================================================== */
-router.post("/create", auth(["admin"]), async (req, res) => {
-  try {
-    const {
-      customerName,
-      customerMobile,
-      customerAddress,
-      items,
-      paymentMode,
-      paidAmount = 0,
-    } = req.body;
-
-    if (
-      !customerName ||
-      !customerAddress ||
-      !items ||
-      items.length === 0
-    ) {
-      return res.status(400).json({ error: "Invalid billing data" });
-    }
-
-    /* 1️⃣ CHECK & DEDUCT STOCK */
-    for (let item of items) {
-      const product = await Product.findById(item.productId);
-
-      if (!product) {
-        return res.status(404).json({ error: "Product not found" });
-      }
-
-      if (product.stock < item.quantity) {
-        return res.status(400).json({
-          error: `Insufficient stock for ${product.title}`,
-        });
-      }
-
-      product.stock -= item.quantity;
-      await product.save();
-    }
-
-    /* 2️⃣ RECALCULATE TOTAL */
-    const totalAmount = items.reduce(
-      (sum, item) => sum + item.price * item.quantity,
-      0
-    );
-
-    const paid = Number(paidAmount);
-
-    if (paid > totalAmount) {
-      return res
-        .status(400)
-        .json({ error: "Paid amount cannot exceed total amount" });
-    }
-
-    const pendingAmount = totalAmount - paid;
-
-    const paymentStatus =
-      pendingAmount === 0
-        ? "Paid"
-        : paid === 0
-        ? "Unpaid"
-        : "Partial";
-
-    /* 3️⃣ AUTO INCREMENT INVOICE (FINANCIAL YEAR + LETTER) */
-
-// Current date
-const now = new Date();
-const year = now.getFullYear();
-const month = now.getMonth() + 1;
-
-// Financial Year (April → March)
-let fyStartYear = month >= 4 ? year : year - 1;
-
-// 🎯 Letter logic (A, B, C...)
-const baseYear = 2026; // starting year
-const letterIndex = fyStartYear - baseYear;
-
-// Safety check
-if (letterIndex < 0) {
-  return res.status(400).json({ error: "Invalid financial year setup" });
-}
-
-const prefix = String.fromCharCode(65 + letterIndex); // A, B, C...
-
-// Unique counter per financial year
-const counterName = `invoice-${fyStartYear}`;
-
-let counter = await Counter.findOne({ name: counterName });
-
-// 🔥 If counter does not exist → initialize from existing bills
-if (!counter) {
-  const existingBillsCount = await Bill.countDocuments({
-    createdAt: {
-      $gte: new Date(fyStartYear, 3, 1), // April 1
-      $lte: new Date(),
-    },
+function validateBill(body={}) {
+  const customerName = string(body.customerName,"customer name",{max:200});
+  const customerMobile = string(body.customerMobile,"customer mobile",{required:false,max:30});
+  const customerAddress = string(body.customerAddress,"customer address",{max:1000});
+  const paymentMode = body.paymentMode ?? "Cash";
+  if (!["Cash","Card","UPI"].includes(paymentMode)) fail(400,"Invalid payment mode");
+  let totalPaise = 0;
+  const items = list(body.items).map(item=>{
+    const productId = id(item?.productId,"product");
+    const qty = quantity(item?.quantity);
+    const pricePaise = money(item?.price,"price");
+    totalPaise += pricePaise * qty;
+    if (!Number.isSafeInteger(totalPaise) || totalPaise > 1e12) fail(400,"Bill total is too large");
+    return {productId,quantity:qty,price:pricePaise/100};
   });
-
-  counter = await Counter.create({
-    name: counterName,
-    seq: existingBillsCount,
-  });
+  const paid = money(body.paidAmount ?? 0,"paid amount");
+  if (paid > totalPaise) fail(400,"Paid amount cannot exceed total amount");
+  const pending = totalPaise - paid;
+  return { customerName,customerMobile,customerAddress,items,paymentMode,
+    totalAmount:totalPaise/100, paidAmount:paid/100,pendingAmount:pending/100,
+    paymentStatus:pending===0?"Paid":paid===0?"Unpaid":"Partial" };
 }
-
-// Increment counter
-counter.seq += 1;
-await counter.save();
-
-// 5-digit number
-const billNumber = String(counter.seq).padStart(5, "0");
-
-// FINAL INVOICE NUMBER
-const invoiceNumber = `${prefix}${billNumber}`;
-
-    /* 4️⃣ CREATE BILL */
-    const newBill = new Bill({
-      invoiceNumber, // ✅ UPDATED
-      customerName,
-      customerMobile,
-      customerAddress,
-      items,
-      totalAmount,
-      paymentMode,
-      paidAmount: paid,
-      pendingAmount,
-      paymentStatus,
-    });
-
-    await newBill.save();
-
-    res.status(201).json({
-      message: "Bill created successfully",
-      bill: newBill,
-    });
-
-  } catch (error) {
-    console.error("CREATE BILL ERROR:", error);
-    res.status(500).json({ error: error.message });
-  }
+// Preserve the existing financial-year letter and minimum five-digit invoice number.
+// Seed/repair the sequence using the greatest existing suffix, not number of records.
+async function nextInvoice(session, date = new Date()) {
+  const year = financialYear(date);
+  const prefix = invoicePrefix(year);
+  if (!prefix) fail(400,"Invalid financial year setup");
+  const counterName = `invoice-${year}`;
+  const [existing] = await Bill.aggregate([
+    {$match:{invoiceNumber:{$regex:`^${prefix}[0-9]+$`}}},
+    {$project:{suffix:{$convert:{input:{$substrBytes:["$invoiceNumber",prefix.length,{$subtract:[{$strLenBytes:"$invoiceNumber"},prefix.length]}]},to:"long",onError:0,onNull:0}}}},
+    {$group:{_id:null,max:{$max:"$suffix"}}}
+  ]).session(session);
+  const legacyCount=await Bill.countDocuments({createdAt:{$gte:istDate(year,4),$lt:istDate(year+1,4)}}).session(session);
+  await Counter.updateOne({name:counterName},{$max:{seq:Math.max(Number(existing?.max || 0),legacyCount)}},{upsert:true,session});
+  const counter = await Counter.findOneAndUpdate({name:counterName},{$inc:{seq:1}},{new:true,session});
+  return prefix+String(counter.seq).padStart(5,"0");
+}
+router.post("/create",admin,async(req,res)=>{
+  const fields = validateBill(req.body);
+  const bill = await transaction(async session=>{
+    await adjustInventory([],fields.items,session);
+    const invoiceNumber = await nextInvoice(session);
+    const [created] = await Bill.create([{...fields,invoiceNumber}],{session});
+    return created;
+  },{retryDuplicate:true});
+  res.status(201).json({message:"Bill created successfully",bill});
 });
-
-/* ======================================================
-   GET ALL BILLS (FILTER + SEARCH + PAGINATION)
-====================================================== */
-router.get("/all", auth(["admin"]), async (req, res) => {
-  try {
-    const page = Math.max(parseInt(req.query.page) || 1, 1);
-    const limit = Math.max(parseInt(req.query.limit) || 10, 1);
-
-    const search = req.query.search?.trim() || "";
-    const payment = req.query.payment || "all";
-    const date = req.query.date || "all";
-
-    let query = {};
-
-    /* 🔎 SEARCH (NAME OR MOBILE OR INVOICE) */
-    if (search) {
-      query.$or = [
-        { customerName: { $regex: search, $options: "i" } },
-        { customerMobile: { $regex: search, $options: "i" } },
-        { invoiceNumber: { $regex: search, $options: "i" } }, // ✅ ADDED
-      ];
-    }
-
-    /* 💳 PAYMENT FILTER */
-    if (payment === "Paid") {
-      query.pendingAmount = 0;
-      query.paidAmount = { $gt: 0 };
-    }
-
-    if (payment === "Unpaid") {
-      query.paidAmount = 0;
-    }
-
-    if (payment === "Partial") {
-      query.paidAmount = { $gt: 0 };
-      query.pendingAmount = { $gt: 0 };
-    }
-
-    /* 📅 DATE FILTER */
-    if (date !== "all") {
-      const now = new Date();
-      let startDate = new Date();
-
-      if (date === "today") {
-        startDate.setHours(0, 0, 0, 0);
-      }
-
-      if (date === "7days") {
-        startDate.setDate(now.getDate() - 7);
-      }
-
-      if (date === "30days") {
-        startDate.setDate(now.getDate() - 30);
-      }
-
-      query.createdAt = { $gte: startDate };
-    }
-
-    const total = await Bill.countDocuments(query);
-
-    const bills = await Bill.find(query)
-      .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .lean();
-
-    res.json({
-      bills,
-      total,
-      page,
-      totalPages: Math.ceil(total / limit),
-    });
-
-  } catch (error) {
-    console.error("GET ALL BILLS ERROR:", error);
-    res.status(500).json({ error: error.message });
+router.get("/all",admin,async(req,res)=>{
+  const {page,limit} = pagination(req.query);
+  const search = searchText(req.query.search);
+  const query = {};
+  if (search) query.$or = ["customerName","customerMobile","invoiceNumber"].map(field=>({[field]:{$regex:search,$options:"i"}}));
+  const payment = req.query.payment || "all";
+  if (!["all","Paid","Unpaid","Partial"].includes(payment)) fail(400,"Invalid payment filter");
+  if (payment==="Paid") query.pendingAmount=0;
+  if (payment==="Unpaid") Object.assign(query,{paidAmount:0,pendingAmount:{$gt:0}});
+  if (payment==="Partial") Object.assign(query,{paidAmount:{$gt:0},pendingAmount:{$gt:0}});
+  const date = req.query.date || "all";
+  if (!["all","today","7days","30days"].includes(date)) fail(400,"Invalid date filter");
+  if (date!=="all") {
+    const today = indiaDay();
+    const days = date==="today"?0:date==="7days"?6:29;
+    query.createdAt={$gte:new Date(today.getTime()-days*86400000),$lt:new Date(today.getTime()+86400000)};
   }
+  const [total,bills] = await Promise.all([
+    Bill.countDocuments(query),
+    Bill.find(query).sort({createdAt:-1,_id:-1}).skip((page-1)*limit).limit(limit).lean()
+  ]);
+  res.json({bills,total,page,totalPages:Math.ceil(total/limit)});
 });
-
-/* ======================================================
-   GET SINGLE BILL
-====================================================== */
-router.get("/:id", auth(["admin"]), async (req, res) => {
-  try {
-    const bill = await Bill.findById(req.params.id)
-      .populate("items.productId")
-      .lean();
-
-    if (!bill) {
-      return res.status(404).json({ error: "Bill not found" });
-    }
-
-    res.json(bill);
-
-  } catch (error) {
-    console.error("GET BILL ERROR:", error);
-    res.status(500).json({ error: error.message });
-  }
+router.get("/:id",admin,async(req,res)=>{
+  const bill=await Bill.findById(id(req.params.id,"bill")).lean();
+  if (!bill) fail(404,"Bill not found");
+  res.json(await attachProducts(bill));
 });
-
-/* ======================================================
-   UPDATE BILL
-====================================================== */
-router.put("/:id", auth(["admin"]), async (req, res) => {
-  try {
-    const {
-      customerName,
-      customerMobile,
-      customerAddress,
-      items,
-      paymentMode,
-      paidAmount = 0,
-    } = req.body;
-
-    if (!customerName || !customerAddress || !items || items.length === 0) {
-      return res.status(400).json({ error: "Invalid billing data" });
-    }
-
-    const bill = await Bill.findById(req.params.id);
-    if (!bill) {
-      return res.status(404).json({ error: "Bill not found" });
-    }
-
-    /* RESTORE OLD STOCK */
-    for (let oldItem of bill.items) {
-      const product = await Product.findById(oldItem.productId);
-      if (product) {
-        product.stock += oldItem.quantity;
-        await product.save();
-      }
-    }
-
-    /* CHECK & DEDUCT NEW STOCK */
-    for (let item of items) {
-      const product = await Product.findById(item.productId);
-
-      if (!product) {
-        return res.status(404).json({ error: "Product not found" });
-      }
-
-      if (product.stock < item.quantity) {
-        return res.status(400).json({
-          error: `Insufficient stock for ${product.title}`,
-        });
-      }
-
-      product.stock -= item.quantity;
-      await product.save();
-    }
-
-    /* RECALCULATE TOTAL */
-    const totalAmount = items.reduce(
-      (sum, item) => sum + item.price * item.quantity,
-      0
-    );
-
-    const paid = Number(paidAmount);
-
-    if (paid > totalAmount) {
-      return res
-        .status(400)
-        .json({ error: "Paid amount cannot exceed total amount" });
-    }
-
-    const pendingAmount = totalAmount - paid;
-
-    const paymentStatus =
-      pendingAmount === 0
-        ? "Paid"
-        : paid === 0
-        ? "Unpaid"
-        : "Partial";
-
-    bill.customerName = customerName;
-    bill.customerMobile = customerMobile;
-    bill.customerAddress = customerAddress;
-    bill.items = items;
-    bill.totalAmount = totalAmount;
-    bill.paymentMode = paymentMode;
-    bill.paidAmount = paid;
-    bill.pendingAmount = pendingAmount;
-    bill.paymentStatus = paymentStatus;
-
-    await bill.save();
-
-    res.json({
-      message: "Bill updated successfully",
-      bill,
-    });
-
-  } catch (error) {
-    console.error("UPDATE BILL ERROR:", error);
-    res.status(500).json({ error: error.message });
-  }
+router.put("/:id",admin,async(req,res)=>{
+  const billId=id(req.params.id,"bill");
+  const fields=validateBill(req.body);
+  const bill=await transaction(async session=>{
+    const old=await Bill.findById(billId).session(session);
+    if(!old) fail(404,"Bill not found");
+    await adjustInventory(old.items,fields.items,session);
+    Object.assign(old,fields);
+    await old.save({session});
+    return old;
+  });
+  res.json({message:"Bill updated successfully",bill});
 });
-
-/* ======================================================
-   DELETE BILL
-====================================================== */
-router.delete("/:id", auth(["admin"]), async (req, res) => {
-  try {
-    const bill = await Bill.findById(req.params.id);
-    if (!bill) {
-      return res.status(404).json({ error: "Bill not found" });
-    }
-
-    for (let item of bill.items) {
-      const product = await Product.findById(item.productId);
-      if (product) {
-        product.stock += item.quantity;
-        await product.save();
-      }
-    }
-
-    await Bill.findByIdAndDelete(req.params.id);
-
-    res.json({ message: "Bill deleted successfully" });
-
-  } catch (error) {
-    console.error("DELETE BILL ERROR:", error);
-    res.status(500).json({ error: error.message });
-  }
+router.delete("/:id",admin,async(req,res)=>{
+  const billId=id(req.params.id,"bill");
+  await transaction(async session=>{
+    const bill=await Bill.findById(billId).session(session);
+    if(!bill) fail(404,"Bill not found");
+    await adjustInventory(bill.items,[],session);
+    await Bill.deleteOne({_id:billId},{session});
+  });
+  res.json({message:"Bill deleted successfully"});
 });
-
-module.exports = router;
+module.exports=router;
